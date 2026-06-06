@@ -1,0 +1,184 @@
+// AccessChain — Schema Prisma (espelha database/schema.sql)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum IssuerType {
+  unifesp
+  agremiacao
+
+  @@map("issuer_type")
+}
+
+enum CredentialType {
+  Aluno
+  Coordenacao
+  Colaborador
+  Membro
+  Visitante
+
+  @@map("credential_type")
+}
+
+enum CredentialStatus {
+  active
+  revoked
+  expired
+  used
+
+  @@map("credential_status")
+}
+
+enum Weekday {
+  monday
+  tuesday
+  wednesday
+  thursday
+  friday
+  saturday
+  sunday
+}
+
+enum VisitorRequestStatus {
+  pending
+  approved
+  rejected
+  expired
+
+  @@map("visitor_request_status")
+}
+
+model Issuer {
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug       String     @unique @db.VarChar(50)
+  name       String     @db.VarChar(100)
+  type       IssuerType
+  did        String     @unique @db.VarChar(200)
+  publicKey  String     @map("public_key")
+  privateKey String     @map("private_key")
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rooms              Room[]
+  credentials        Credential[]
+  visitorRequests    VisitorRequest[]
+
+  @@map("issuers")
+}
+
+model Room {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug      String   @unique @db.VarChar(50)
+  name      String   @db.VarChar(100)
+  issuerId  String   @map("issuer_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  issuer            Issuer              @relation(fields: [issuerId], references: [id])
+  credentials       Credential[]
+  presentationNonces PresentationNonce[]
+  visitorRequests   VisitorRequest[]
+  accessLogs        AccessLog[]
+
+  @@map("rooms")
+}
+
+model Credential {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  vcId             String           @unique @map("vc_id") @db.VarChar(200)
+  type             CredentialType
+  status           CredentialStatus @default(active)
+  issuerId         String           @map("issuer_id") @db.Uuid
+  issuerDid        String           @map("issuer_did") @db.VarChar(200)
+  holderDid        String           @map("holder_did") @db.VarChar(200)
+  holderName       String?          @map("holder_name") @db.VarChar(200)
+  holderEmail      String?          @map("holder_email") @db.VarChar(200)
+  vcJwt            String           @map("vc_jwt")
+  roomId           String?          @map("room_id") @db.Uuid
+  weekday          Weekday?
+  startTime        DateTime?        @map("start_time") @db.Time(6)
+  endTime          DateTime?        @map("end_time") @db.Time(6)
+  expiresAt        DateTime?        @map("expires_at") @db.Timestamptz(6)
+  usedAt           DateTime?        @map("used_at") @db.Timestamptz(6)
+  revokedAt        DateTime?        @map("revoked_at") @db.Timestamptz(6)
+  revocationReason String?          @map("revocation_reason")
+  metadata         Json             @default("{}")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  issuer          Issuer           @relation(fields: [issuerId], references: [id])
+  room            Room?            @relation(fields: [roomId], references: [id])
+  revocation      Revocation?
+  visitorRequests VisitorRequest[]
+
+  @@index([holderDid], map: "idx_credentials_holder_did")
+  @@index([status], map: "idx_credentials_status")
+  @@index([type], map: "idx_credentials_type")
+  @@map("credentials")
+}
+
+model Revocation {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  vcId      String   @unique @map("vc_id") @db.VarChar(200)
+  revokedAt DateTime @default(now()) @map("revoked_at") @db.Timestamptz(6)
+  reason    String?
+
+  credential Credential @relation(fields: [vcId], references: [vcId])
+
+  @@map("revocations")
+}
+
+model PresentationNonce {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nonce     String    @unique @db.VarChar(100)
+  roomId    String    @map("room_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  room Room @relation(fields: [roomId], references: [id])
+
+  @@index([expiresAt], map: "idx_nonces_expires")
+  @@map("presentation_nonces")
+}
+
+model VisitorRequest {
+  id            String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  visitorName   String               @map("visitor_name") @db.VarChar(200)
+  visitorEmail  String               @map("visitor_email") @db.VarChar(200)
+  roomId        String               @map("room_id") @db.Uuid
+  issuerId      String               @map("issuer_id") @db.Uuid
+  requestedBy   String?              @map("requested_by") @db.VarChar(200)
+  status        VisitorRequestStatus @default(pending)
+  approvalToken String               @unique @map("approval_token") @db.VarChar(200)
+  approvedBy    String?              @map("approved_by") @db.VarChar(200)
+  credentialId  String?              @map("credential_id") @db.Uuid
+  expiresAt     DateTime             @map("expires_at") @db.Timestamptz(6)
+  approvedAt    DateTime?            @map("approved_at") @db.Timestamptz(6)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  room       Room        @relation(fields: [roomId], references: [id])
+  issuer     Issuer      @relation(fields: [issuerId], references: [id])
+  credential Credential? @relation(fields: [credentialId], references: [id])
+
+  @@map("visitor_requests")
+}
+
+model AccessLog {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roomId         String          @map("room_id") @db.Uuid
+  holderDid      String          @map("holder_did") @db.VarChar(200)
+  credentialType CredentialType? @map("credential_type")
+  granted        Boolean
+  reason         String?
+  vpJti          String?         @map("vp_jti") @db.VarChar(200)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  room Room @relation(fields: [roomId], references: [id])
+
+  @@index([roomId, createdAt(sort: Desc)], map: "idx_access_logs_room")
+  @@map("access_logs")
+}

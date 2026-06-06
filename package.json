@@ -1,0 +1,27 @@
+{
+  "name": "accesschain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sistema de controle de acesso com DIDs e VCs para agremiações universitárias",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:seed": "tsx scripts/seed.ts",
+    "db:reset": "docker compose exec -T postgres psql -U accesschain -d accesschain -f /docker-entrypoint-initdb.d/01-schema.sql && npm run db:seed",
+    "api:dev": "npm run start:dev --workspace=@accesschain/api",
+    "api:build": "npm run build --workspace=@accesschain/api"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.4",
+    "pg": "^8.16.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
